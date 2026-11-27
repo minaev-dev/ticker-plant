@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_library(ticker_plant_lib
+  src/lobster_parser.cpp
   src/version.cpp
 )
 target_include_directories(ticker_plant_lib
@@ -43,6 +44,7 @@ enable_testing()
 include(GoogleTest)
 
 add_executable(ticker_plant_tests
+  tests/test_lobster_parser.cpp
   tests/test_version.cpp
 )
 target_link_libraries(ticker_plant_tests
