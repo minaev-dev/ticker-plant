@@ -2,7 +2,10 @@
 
 #include <charconv>
 #include <cstdint>
+#include <istream>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace ticker_plant {
 namespace {
@@ -168,6 +171,23 @@ std::optional<Message> parse_lobster_line(std::string_view line) {
   msg.direction = static_cast<std::int8_t>(raw_dir);
 
   return msg;
+}
+
+ParseStats parse_lobster_stream(std::istream& input) {
+  ParseStats stats{};
+  std::string line;
+
+  while (std::getline(input, line)) {
+    auto msg = parse_lobster_line(line);
+    if (msg.has_value()) {
+      stats.messages.push_back(std::move(*msg));
+      ++stats.valid_lines;
+    } else {
+      ++stats.skipped_lines;
+    }
+  }
+
+  return stats;
 }
 
 }  // namespace ticker_plant

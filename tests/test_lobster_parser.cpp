@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <sstream>
+
 #include "ticker_plant/lobster_parser.h"
 
 TEST(LobsterParserTest, R2_ParsesValidLine) {
@@ -18,4 +20,19 @@ TEST(LobsterParserTest, R3_RejectsInvalidLines) {
   EXPECT_FALSE(ticker_plant::parse_lobster_line("1,2,3").has_value());
   EXPECT_FALSE(ticker_plant::parse_lobster_line("1,9,10,50,1000,1").has_value());
   EXPECT_FALSE(ticker_plant::parse_lobster_line("1,1,bad,50,1000,1").has_value());
+}
+
+TEST(LobsterParserTest, R3_ParsesStreamAndCountsSkippedLines) {
+  std::istringstream input(
+      "34200.000000001,1,1001,100,1500000,1\n"
+      "\n"
+      "broken_line_here\n"
+      "34200.000000002,3,1001,50,1500000,1\n");
+
+  const auto stats = ticker_plant::parse_lobster_stream(input);
+  EXPECT_EQ(stats.valid_lines, 2U);
+  EXPECT_EQ(stats.skipped_lines, 2U);
+  ASSERT_EQ(stats.messages.size(), 2U);
+  EXPECT_EQ(stats.messages[0].type, ticker_plant::EventType::Submission);
+  EXPECT_EQ(stats.messages[1].type, ticker_plant::EventType::Deletion);
 }
