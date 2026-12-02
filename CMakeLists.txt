@@ -9,10 +9,12 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 add_library(ticker_plant_lib
   src/lobster_parser.cpp
   src/version.cpp
+  src/order_book.cpp
 )
 target_include_directories(ticker_plant_lib
   PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_options(ticker_plant_lib
   PRIVATE
@@ -46,6 +48,7 @@ include(GoogleTest)
 add_executable(ticker_plant_tests
   tests/test_lobster_parser.cpp
   tests/test_version.cpp
+  tests/test_order_book.cpp
 )
 target_link_libraries(ticker_plant_tests
   PRIVATE
