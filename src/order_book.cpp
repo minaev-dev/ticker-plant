@@ -40,7 +40,15 @@ void OrderBook::handle_event(const Message& msg) {
 
 void OrderBook::on_submission(uint64_t order_id, int direction, int64_t price_scaled,
                               uint64_t size) {
-  orders_.emplace(order_id, ActiveOrder{direction, price_scaled, size});
+  if (size == 0) {
+    return;
+  }
+
+  const auto [it, inserted] =
+      orders_.try_emplace(order_id, ActiveOrder{direction, price_scaled, size});
+  if (!inserted) {
+    return;
+  }
 
   auto& book_side = (direction == 1) ? bids_ : asks_;
   auto lvl_it = book_side.find(price_scaled);

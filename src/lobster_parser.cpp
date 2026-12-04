@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <limits>
 
 namespace ticker_plant {
 namespace {
@@ -35,13 +36,18 @@ bool parse_int(std::string_view sv, IntT& out) noexcept {
 }
 
 bool parse_time_ns(std::string_view sv, std::int64_t& out_ns) noexcept {
-  if (sv.empty()) {
+  if (sv.empty() || sv.front() == '-') {
     return false;
   }
+
+  constexpr std::int64_t kMaxInt64 = std::numeric_limits<std::int64_t>::max();
+  constexpr std::int64_t kMaxSec = kMaxInt64 / kNsPerSecond;
+  constexpr std::int64_t kMaxRemNs = kMaxInt64 % kNsPerSecond;
+
   const auto dot_pos = sv.find('.');
   if (dot_pos == std::string_view::npos) {
     std::int64_t sec = 0;
-    if (!parse_int(sv, sec) || sec < 0) {
+    if (!parse_int(sv, sec) || sec < 0 || sec > kMaxSec) {
       return false;
     }
     out_ns = sec * kNsPerSecond;
@@ -55,7 +61,7 @@ bool parse_time_ns(std::string_view sv, std::int64_t& out_ns) noexcept {
   }
 
   std::int64_t sec = 0;
-  if (!parse_int(sec_part, sec) || sec < 0) {
+  if (!parse_int(sec_part, sec) || sec < 0 || sec > kMaxSec) {
     return false;
   }
 
@@ -72,6 +78,10 @@ bool parse_time_ns(std::string_view sv, std::int64_t& out_ns) noexcept {
     }
   }
 
+  if (sec == kMaxSec && frac_ns > kMaxRemNs) {
+    return false;
+  }
+
   out_ns = sec * kNsPerSecond + frac_ns;
   return true;
 }
@@ -80,6 +90,14 @@ bool parse_price_scaled(std::string_view sv, std::int64_t& out_scaled) noexcept 
   if (sv.empty()) {
     return false;
   }
+
+  constexpr std::int64_t kMaxInt64 = std::numeric_limits<std::int64_t>::max();
+  constexpr std::int64_t kMinInt64 = std::numeric_limits<std::int64_t>::min();
+  constexpr std::int64_t kMaxWhole = kMaxInt64 / kPriceScale;
+  constexpr std::int64_t kMaxRem = kMaxInt64 % kPriceScale;
+  constexpr std::int64_t kMinWhole = kMinInt64 / kPriceScale;  // отрицательное или 0
+  constexpr std::int64_t kMinRem = kMinInt64 % kPriceScale;    // <= 0
+
   const auto dot_pos = sv.find('.');
   if (dot_pos == std::string_view::npos) {
     return parse_int(sv, out_scaled);
@@ -109,12 +127,21 @@ bool parse_price_scaled(std::string_view sv, std::int64_t& out_scaled) noexcept 
     }
   }
 
-  const std::int64_t sign = (whole < 0 || whole_part.front() == '-') ? -1 : 1;
-  out_scaled = whole * kPriceScale + sign * frac_scaled;
+  const bool is_negative = (whole < 0 || whole_part.front() == '-');
+  if (is_negative) {
+    if (whole < kMinWhole || (whole == kMinWhole && -frac_scaled < kMinRem)) {
+      return false;
+    }
+    out_scaled = whole * kPriceScale - frac_scaled;
+  } else {
+    if (whole > kMaxWhole || (whole == kMaxWhole && frac_scaled > kMaxRem)) {
+      return false;
+    }
+    out_scaled = whole * kPriceScale + frac_scaled;
+  }
   return true;
 }
-
-}  // namespace
+} 
 
 std::optional<Message> parse_lobster_line(std::string_view line) {
   line = trim_cr(line);
@@ -122,22 +149,21 @@ std::optional<Message> parse_lobster_line(std::string_view line) {
     return std::nullopt;
   }
 
-  std::string_view fields[6]{};
-  std::size_t count = 0;
+std::string_view fields[6]{};
+  std::size_t field_idx = 0;
   std::size_t start = 0;
 
-  while (count < 6) {
-    const auto comma = line.find(',', start);
-    if (comma == std::string_view::npos) {
-      fields[count++] = line.substr(start);
-      start = line.size();
-      break;
+  for (std::size_t i = 0; i <= line.size(); ++i) {
+    if (i == line.size() || line[i] == ',') {
+      if (field_idx >= 6) {
+        return std::nullopt;
+      }
+      fields[field_idx++] = line.substr(start, i - start);
+      start = i + 1;
     }
-    fields[count++] = line.substr(start, comma - start);
-    start = comma + 1;
   }
 
-  if (count != 6 || start != line.size()) {
+  if (field_idx != 6) {
     return std::nullopt;
   }
 
