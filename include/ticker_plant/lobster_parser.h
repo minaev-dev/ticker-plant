@@ -11,7 +11,6 @@
 namespace ticker_plant {
 
 std::optional<Message> parse_lobster_line(std::string_view line);
-inline constexpr std::int64_t kMaxOrderPriceScaled = 1'000'000'000'000LL;
 
 struct ParseStats {
   std::vector<Message> messages;

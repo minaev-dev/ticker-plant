@@ -1,4 +1,5 @@
 #include "order_book.hpp"
+#include "ticker_plant/message.h"
 #include <limits>
 
 namespace ticker_plant {
@@ -43,22 +44,21 @@ void OrderBook::handle_event(const Message& msg) {
 
 void OrderBook::on_submission(uint64_t order_id, int direction, int64_t price_scaled,
                               uint64_t size) {
-  if (size == 0) {
+  if (size == 0 || price_scaled <= 0 || price_scaled > kMaxOrderPriceScaled) {
+    return;
+  }
+  if (direction != 1 && direction != -1) {
+    return;
+  }
+  if (orders_.find(order_id) != orders_.end()) {
     return;
   }
 
-  const auto [it, inserted] =
-      orders_.try_emplace(order_id, ActiveOrder{direction, price_scaled, size});
-  if (!inserted) {
-    return;
-  }
-
-  auto& book_side = (direction == 1) ? bids_ : asks_;
-  auto lvl_it = book_side.find(price_scaled);
-  if (lvl_it != book_side.end()) {
-    lvl_it->second += size;
+  orders_.emplace(order_id, ActiveOrder{direction, price_scaled, size});
+  if (direction == 1) {
+    bids_[price_scaled] += size;
   } else {
-    book_side.emplace(price_scaled, size);
+    asks_[price_scaled] += size;
   }
 }
 
@@ -151,18 +151,7 @@ std::optional<int64_t> OrderBook::spread() const {
   if (!bid.has_value() || !ask.has_value()) {
     return std::nullopt;
   }
-
-  const int64_t p_bid = bid->price_scaled;
-  const int64_t p_ask = ask->price_scaled;
-
-  if (p_ask > 0 && p_bid < std::numeric_limits<int64_t>::min() + p_ask) {
-    return std::nullopt;
-  }
-  if (p_ask < 0 && p_bid > std::numeric_limits<int64_t>::max() + p_ask) {
-    return std::nullopt;
-  }
-
-  return p_ask - p_bid;
+  return ask->price_scaled - bid->price_scaled;
 }
 
 std::optional<double> OrderBook::imbalance() const {

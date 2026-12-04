@@ -96,8 +96,8 @@ bool parse_price_scaled(std::string_view sv, std::int64_t& out_scaled) noexcept 
   constexpr std::int64_t kMinInt64 = std::numeric_limits<std::int64_t>::min();
   constexpr std::int64_t kMaxWhole = kMaxInt64 / kPriceScale;
   constexpr std::int64_t kMaxRem = kMaxInt64 % kPriceScale;
-  constexpr std::int64_t kMinWhole = kMinInt64 / kPriceScale;
-  constexpr std::int64_t kMinRem = kMinInt64 % kPriceScale;
+  constexpr std::int64_t kMinWhole = kMinInt64 / kPriceScale;  // отрицательное или 0
+  constexpr std::int64_t kMinRem = kMinInt64 % kPriceScale;    // <= 0
 
   const auto dot_pos = sv.find('.');
   if (dot_pos == std::string_view::npos) {

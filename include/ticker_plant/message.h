@@ -3,6 +3,8 @@
 #include <cstdint>
 
 namespace ticker_plant {
+  
+inline constexpr std::int64_t kMaxOrderPriceScaled = 1'000'000'000'000LL;
 
 enum class EventType : std::uint8_t {
   Submission = 1,

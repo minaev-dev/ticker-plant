@@ -8,6 +8,7 @@
 #include "ticker_plant/lobster_parser.h"
 
 using ticker_plant::EventType;
+using ticker_plant::kMaxOrderPriceScaled;
 using ticker_plant::Message;
 using ticker_plant::OrderBook;
 using ticker_plant::parse_lobster_line;
@@ -131,13 +132,10 @@ TEST(ParserBoundaries, TimeLimitIsExactlyInt64MaxNanoseconds) {
 TEST(ParserBoundaries, OrderPriceCeilingAndZeroAreEnforced) {
   const auto max_ok = parse_lobster_line("1.0,1,1,1,1000000000000,1");
   ASSERT_TRUE(max_ok.has_value());
-  EXPECT_EQ(max_ok->price_scaled, ticker_plant::kMaxOrderPriceScaled);
+  EXPECT_EQ(max_ok->price_scaled, kMaxOrderPriceScaled);
 
-  // Ровно на единицу выше потолка и нулевая цена для типов 1..5 отклоняются
   EXPECT_FALSE(parse_lobster_line("1.0,1,1,1,1000000000001,1").has_value());
   EXPECT_FALSE(parse_lobster_line("1.0,1,1,1,0,1").has_value());
-
-  // Переполнение при разборе дробной части также должно отвергаться
   EXPECT_FALSE(parse_lobster_line("1.0,1,1,1,922337203685477.5808,1").has_value());
 }
 
@@ -150,4 +148,20 @@ TEST(ParserBoundaries, TradingHaltType7IsAccepted) {
   const auto halt = parse_lobster_line("34200.0,7,0,0,-1,-1");
   ASSERT_TRUE(halt.has_value());
   EXPECT_EQ(halt->type, EventType::TradingHalt);
+}
+
+TEST(BookSemantics, OutOfRangePricesAreRejectedAtBookBoundary) {
+  OrderBook b;
+  b.on_submission(1, 1, 0, 10);
+  b.on_submission(2, 1, -5, 10);
+  b.on_submission(3, 1, kMaxOrderPriceScaled + 1, 10);
+  b.on_submission(4, -1, std::numeric_limits<std::int64_t>::max(), 10);
+  b.on_submission(5, -1, std::numeric_limits<std::int64_t>::min(), 10);
+  EXPECT_FALSE(b.best_bid().has_value());
+  EXPECT_FALSE(b.best_ask().has_value());
+
+  b.on_submission(6, 1, 1, 1);
+  b.on_submission(7, -1, kMaxOrderPriceScaled, 1);
+  ASSERT_TRUE(b.spread().has_value());
+  EXPECT_EQ(*b.spread(), kMaxOrderPriceScaled - 1);
 }
