@@ -3,16 +3,17 @@
 #include <charconv>
 #include <cstdint>
 #include <istream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <limits>
 
 namespace ticker_plant {
 namespace {
 
 constexpr std::int64_t kPriceScale = 10000;
 constexpr std::int64_t kNsPerSecond = 1'000'000'000LL;
+    
 
 std::string_view trim_cr(std::string_view sv) noexcept {
   if (!sv.empty() && sv.back() == '\r') {
@@ -95,8 +96,8 @@ bool parse_price_scaled(std::string_view sv, std::int64_t& out_scaled) noexcept 
   constexpr std::int64_t kMinInt64 = std::numeric_limits<std::int64_t>::min();
   constexpr std::int64_t kMaxWhole = kMaxInt64 / kPriceScale;
   constexpr std::int64_t kMaxRem = kMaxInt64 % kPriceScale;
-  constexpr std::int64_t kMinWhole = kMinInt64 / kPriceScale;  // отрицательное или 0
-  constexpr std::int64_t kMinRem = kMinInt64 % kPriceScale;    // <= 0
+  constexpr std::int64_t kMinWhole = kMinInt64 / kPriceScale;
+  constexpr std::int64_t kMinRem = kMinInt64 % kPriceScale;
 
   const auto dot_pos = sv.find('.');
   if (dot_pos == std::string_view::npos) {
@@ -141,7 +142,8 @@ bool parse_price_scaled(std::string_view sv, std::int64_t& out_scaled) noexcept 
   }
   return true;
 }
-} 
+
+}  // namespace
 
 std::optional<Message> parse_lobster_line(std::string_view line) {
   line = trim_cr(line);
@@ -149,7 +151,7 @@ std::optional<Message> parse_lobster_line(std::string_view line) {
     return std::nullopt;
   }
 
-std::string_view fields[6]{};
+  std::string_view fields[6]{};
   std::size_t field_idx = 0;
   std::size_t start = 0;
 
@@ -188,6 +190,12 @@ std::string_view fields[6]{};
 
   if (!parse_price_scaled(fields[4], msg.price_scaled)) {
     return std::nullopt;
+  }
+
+  if (raw_type >= 1 && raw_type <= 5) {
+    if (msg.price_scaled <= 0 || msg.price_scaled > kMaxOrderPriceScaled) {
+      return std::nullopt;
+    }
   }
 
   int raw_dir = 0;

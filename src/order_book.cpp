@@ -1,4 +1,5 @@
 #include "order_book.hpp"
+#include <limits>
 
 namespace ticker_plant {
 
@@ -14,8 +15,10 @@ void OrderBook::handle_event(const MarketEvent& ev) {
       on_deletion(ev.order_id);
       break;
     case 4:
-    case 5:
       on_execution(ev.order_id, ev.size);
+      break;
+    case 5:
+      // Скрытое исполнение по спецификации LOBSTER не меняет видимую книгу.
       break;
     default:
       break;
@@ -24,7 +27,7 @@ void OrderBook::handle_event(const MarketEvent& ev) {
 
 void OrderBook::handle_event(const Message& msg) {
   const int event_code = static_cast<int>(msg.type);
-  if (event_code < 1 || event_code > 5) {
+  if (event_code < 1 || event_code > 7) {
     return;
   }
 
@@ -148,7 +151,18 @@ std::optional<int64_t> OrderBook::spread() const {
   if (!bid.has_value() || !ask.has_value()) {
     return std::nullopt;
   }
-  return ask->price_scaled - bid->price_scaled;
+
+  const int64_t p_bid = bid->price_scaled;
+  const int64_t p_ask = ask->price_scaled;
+
+  if (p_ask > 0 && p_bid < std::numeric_limits<int64_t>::min() + p_ask) {
+    return std::nullopt;
+  }
+  if (p_ask < 0 && p_bid > std::numeric_limits<int64_t>::max() + p_ask) {
+    return std::nullopt;
+  }
+
+  return p_ask - p_bid;
 }
 
 std::optional<double> OrderBook::imbalance() const {

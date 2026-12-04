@@ -50,6 +50,7 @@ add_executable(ticker_plant_tests
   tests/test_version.cpp
   tests/test_order_book.cpp
   tests/test_regressions.cpp
+  tests/test_book_semantics.cpp
 
 )
 target_link_libraries(ticker_plant_tests
