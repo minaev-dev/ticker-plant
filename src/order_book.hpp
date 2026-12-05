@@ -31,6 +31,7 @@ class OrderBook {
 public:
   OrderBook();
   ~OrderBook();
+  uint64_t anomaly_count() const;
 
   OrderBook(const OrderBook&) = delete;
   OrderBook& operator=(const OrderBook&) = delete;
