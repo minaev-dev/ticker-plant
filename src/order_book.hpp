@@ -3,9 +3,8 @@
 #include "ticker_plant/message.h"
 
 #include <cstdint>
-#include <map>
+#include <memory>
 #include <optional>
-#include <unordered_map>
 
 namespace ticker_plant {
 
@@ -30,6 +29,15 @@ struct PriceLevel {
 
 class OrderBook {
 public:
+  OrderBook();
+  ~OrderBook();
+
+  OrderBook(const OrderBook&) = delete;
+  OrderBook& operator=(const OrderBook&) = delete;
+
+  OrderBook(OrderBook&&) noexcept;
+  OrderBook& operator=(OrderBook&&) noexcept;
+
   void handle_event(const MarketEvent& ev);
   void handle_event(const Message& msg);
 
@@ -47,9 +55,8 @@ public:
   std::optional<double> mid_price() const;
 
 private:
-  std::unordered_map<uint64_t, ActiveOrder> orders_;
-  std::map<int64_t, uint64_t> bids_;
-  std::map<int64_t, uint64_t> asks_;
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
 };
 
 }  // namespace ticker_plant

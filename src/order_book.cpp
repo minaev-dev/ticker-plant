@@ -1,8 +1,56 @@
 #include "order_book.hpp"
-#include "ticker_plant/message.h"
-#include <limits>
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <unordered_map>
+#include <vector>
 
 namespace ticker_plant {
+
+struct OrderBook::Impl {
+  struct Level {
+    int64_t price_scaled{};
+    uint64_t size{};
+  };
+
+  std::vector<Level> bids;
+  std::vector<Level> asks;
+  std::unordered_map<uint64_t, ActiveOrder> orders;
+
+  static void add_level(std::vector<Level>& side, int64_t price_scaled, uint64_t size) {
+    auto it = std::lower_bound(
+        side.begin(), side.end(), price_scaled,
+        [](const Level& lvl, int64_t target) { return lvl.price_scaled < target; });
+    if (it != side.end() && it->price_scaled == price_scaled) {
+      it->size += size;
+      return;
+    }
+    side.insert(it, Level{price_scaled, size});
+  }
+
+  static void sub_level(std::vector<Level>& side, int64_t price_scaled, uint64_t size) {
+    auto it = std::lower_bound(
+        side.begin(), side.end(), price_scaled,
+        [](const Level& lvl, int64_t target) { return lvl.price_scaled < target; });
+    if (it == side.end() || it->price_scaled != price_scaled) {
+      return;
+    }
+    if (size >= it->size) {
+      side.erase(it);
+    } else {
+      it->size -= size;
+    }
+  }
+};
+
+OrderBook::OrderBook() : impl_(std::make_unique<Impl>()) {}
+
+OrderBook::~OrderBook() = default;
+
+OrderBook::OrderBook(OrderBook&&) noexcept = default;
+
+OrderBook& OrderBook::operator=(OrderBook&&) noexcept = default;
 
 void OrderBook::handle_event(const MarketEvent& ev) {
   switch (ev.event_type) {
@@ -18,52 +66,48 @@ void OrderBook::handle_event(const MarketEvent& ev) {
     case 4:
       on_execution(ev.order_id, ev.size);
       break;
-    case 5:
-      // Скрытое исполнение по спецификации LOBSTER не меняет видимую книгу.
-      break;
     default:
       break;
   }
 }
 
 void OrderBook::handle_event(const Message& msg) {
-  const int event_code = static_cast<int>(msg.type);
-  if (event_code < 1 || event_code > 7) {
-    return;
+  const int code = static_cast<int>(msg.type);
+  if (code == 1) {
+    if (msg.size > 0) {
+      on_submission(msg.order_id, msg.direction, msg.price_scaled,
+                    static_cast<uint64_t>(msg.size));
+    }
+  } else if (code == 2) {
+    if (msg.size > 0) {
+      on_cancellation(msg.order_id, static_cast<uint64_t>(msg.size));
+    }
+  } else if (code == 3) {
+    on_deletion(msg.order_id);
+  } else if (code == 4) {
+    if (msg.size > 0) {
+      on_execution(msg.order_id, static_cast<uint64_t>(msg.size));
+    }
   }
-
-  MarketEvent ev{
-      event_code,
-      static_cast<uint64_t>(msg.order_id),
-      static_cast<int>(msg.direction),
-      msg.price_scaled,
-      static_cast<uint64_t>(msg.size),
-  };
-  handle_event(ev);
 }
 
 void OrderBook::on_submission(uint64_t order_id, int direction, int64_t price_scaled,
                               uint64_t size) {
-  if (direction != 1 && direction != -1) {
-    return;
-  }
-  if (price_scaled <= 0 || price_scaled > kMaxOrderPriceScaled) {
-    return;
-  }
-  if (size == 0 || size > kMaxOrderSize) {
+  if (size == 0 || price_scaled <= 0 || size > kMaxOrderSize ||
+      price_scaled > kMaxOrderPriceScaled || (direction != 1 && direction != -1)) {
     return;
   }
 
-  auto [it, inserted] =
-      orders_.try_emplace(order_id, ActiveOrder{direction, price_scaled, size});
+  const auto [it, inserted] = impl_->orders.try_emplace(
+      order_id, ActiveOrder{direction, price_scaled, size});
   if (!inserted) {
     return;
   }
 
   if (direction == 1) {
-    bids_[price_scaled] += size;
+    Impl::add_level(impl_->bids, price_scaled, size);
   } else {
-    asks_[price_scaled] += size;
+    Impl::add_level(impl_->asks, price_scaled, size);
   }
 }
 
@@ -71,89 +115,60 @@ void OrderBook::on_cancellation(uint64_t order_id, uint64_t cancel_size) {
   if (cancel_size == 0) {
     return;
   }
-
-  auto cancel_it = orders_.find(order_id);
-  if (cancel_it == orders_.end()) {
+  const auto it = impl_->orders.find(order_id);
+  if (it == impl_->orders.end()) {
     return;
   }
 
-  if (cancel_size >= cancel_it->second.size) {
-    on_deletion(order_id);
-    return;
+  auto& entry = it->second;
+  const uint64_t delta = std::min(cancel_size, entry.size);
+  entry.size -= delta;
+
+  if (entry.direction == 1) {
+    Impl::sub_level(impl_->bids, entry.price_scaled, delta);
+  } else {
+    Impl::sub_level(impl_->asks, entry.price_scaled, delta);
   }
 
-  cancel_it->second.size -= cancel_size;
-
-  auto& book_side = (cancel_it->second.direction == 1) ? bids_ : asks_;
-  auto lvl_it = book_side.find(cancel_it->second.price_scaled);
-  if (lvl_it != book_side.end()) {
-    lvl_it->second -= (cancel_size < lvl_it->second) ? cancel_size : lvl_it->second;
-    if (lvl_it->second == 0) {
-      book_side.erase(lvl_it);
-    }
+  if (entry.size == 0) {
+    impl_->orders.erase(it);
   }
 }
 
 void OrderBook::on_deletion(uint64_t order_id) {
-  auto deletion_it = orders_.find(order_id);
-  if (deletion_it == orders_.end()) {
+  const auto it = impl_->orders.find(order_id);
+  if (it == impl_->orders.end()) {
     return;
   }
 
-  const auto order = deletion_it->second;
-  orders_.erase(deletion_it);
+  const auto entry = it->second;
+  impl_->orders.erase(it);
 
-  auto& book_side = (order.direction == 1) ? bids_ : asks_;
-  auto lvl_it = book_side.find(order.price_scaled);
-  if (lvl_it != book_side.end()) {
-    lvl_it->second -= (order.size < lvl_it->second) ? order.size : lvl_it->second;
-    if (lvl_it->second == 0) {
-      book_side.erase(lvl_it);
-    }
+  if (entry.direction == 1) {
+    Impl::sub_level(impl_->bids, entry.price_scaled, entry.size);
+  } else {
+    Impl::sub_level(impl_->asks, entry.price_scaled, entry.size);
   }
 }
 
 void OrderBook::on_execution(uint64_t order_id, uint64_t exec_size) {
-  if (exec_size == 0) {
-    return;
-  }
-
-  auto exec_it = orders_.find(order_id);
-  if (exec_it == orders_.end()) {
-    return;
-  }
-
-  if (exec_size >= exec_it->second.size) {
-    on_deletion(order_id);
-    return;
-  }
-
-  exec_it->second.size -= exec_size;
-
-  auto& book_side = (exec_it->second.direction == 1) ? bids_ : asks_;
-  auto lvl_it = book_side.find(exec_it->second.price_scaled);
-  if (lvl_it != book_side.end()) {
-    lvl_it->second -= (exec_size < lvl_it->second) ? exec_size : lvl_it->second;
-    if (lvl_it->second == 0) {
-      book_side.erase(lvl_it);
-    }
-  }
+  on_cancellation(order_id, exec_size);
 }
 
 std::optional<PriceLevel> OrderBook::best_bid() const {
-  if (bids_.empty()) {
+  if (impl_->bids.empty()) {
     return std::nullopt;
   }
-  const auto it = bids_.rbegin();
-  return PriceLevel{it->first, it->second};
+  const auto& lvl = impl_->bids.back();
+  return PriceLevel{lvl.price_scaled, lvl.size};
 }
 
 std::optional<PriceLevel> OrderBook::best_ask() const {
-  if (asks_.empty()) {
+  if (impl_->asks.empty()) {
     return std::nullopt;
   }
-  const auto it = asks_.begin();
-  return PriceLevel{it->first, it->second};
+  const auto& lvl = impl_->asks.front();
+  return PriceLevel{lvl.price_scaled, lvl.size};
 }
 
 std::optional<int64_t> OrderBook::spread() const {
@@ -171,15 +186,11 @@ std::optional<double> OrderBook::imbalance() const {
   if (!bid.has_value() || !ask.has_value()) {
     return std::nullopt;
   }
-
-  const double bid_sz = static_cast<double>(bid->size);
-  const double ask_sz = static_cast<double>(ask->size);
-  const double total_sz = bid_sz + ask_sz;
-  if (total_sz <= 0.0) {
+  const double total = static_cast<double>(bid->size) + static_cast<double>(ask->size);
+  if (total == 0.0) {
     return std::nullopt;
   }
-
-  return (bid_sz - ask_sz) / total_sz;
+  return (static_cast<double>(bid->size) - static_cast<double>(ask->size)) / total;
 }
 
 std::optional<double> OrderBook::microprice() const {
@@ -188,17 +199,13 @@ std::optional<double> OrderBook::microprice() const {
   if (!bid.has_value() || !ask.has_value()) {
     return std::nullopt;
   }
-
-  const double bid_px = static_cast<double>(bid->price_scaled);
-  const double ask_px = static_cast<double>(ask->price_scaled);
-  const double bid_sz = static_cast<double>(bid->size);
-  const double ask_sz = static_cast<double>(ask->size);
-  const double total_sz = bid_sz + ask_sz;
-  if (total_sz <= 0.0) {
+  const double total = static_cast<double>(bid->size) + static_cast<double>(ask->size);
+  if (total == 0.0) {
     return std::nullopt;
   }
-
-  return (ask_px * bid_sz + bid_px * ask_sz) / total_sz;
+  return (static_cast<double>(ask->price_scaled) * static_cast<double>(bid->size) +
+          static_cast<double>(bid->price_scaled) * static_cast<double>(ask->size)) /
+         total;
 }
 
 std::optional<double> OrderBook::mid_price() const {

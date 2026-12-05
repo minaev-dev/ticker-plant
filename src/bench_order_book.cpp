@@ -127,9 +127,9 @@ class SortedVectorBook {
   std::vector<ActiveOrder> orders_;
 };
 
-std::vector<BenchEvent> make_synthetic_stream(std::size_t pairs, std::int64_t levels) {
+std::vector<BenchEvent> make_mixed_stream(std::size_t pairs, std::int64_t levels) {
   std::vector<BenchEvent> evs;
-  evs.reserve(pairs * 4);
+  evs.reserve(pairs * 5);
 
   const std::int64_t bid_base = 1'000'000;
   const std::int64_t ask_base = bid_base + levels * 100 + 100;
@@ -141,21 +141,24 @@ std::vector<BenchEvent> make_synthetic_stream(std::size_t pairs, std::int64_t le
     const auto bid_id = static_cast<std::uint64_t>(2 * i - 1);
     const auto ask_id = static_cast<std::uint64_t>(2 * i);
 
+    // Новые лимитные заявки по 100 лотов
     evs.push_back(BenchEvent{1, bid_id, 1, px_bid, 100});
     evs.push_back(BenchEvent{1, ask_id, -1, px_ask, 100});
 
-    if (i > 5) {
-      const auto prev_bid_id = static_cast<std::uint64_t>(2 * (i - 5) - 1);
-      const auto prev_ask_id = static_cast<std::uint64_t>(2 * (i - 5));
-      evs.push_back(BenchEvent{2, prev_bid_id, 1, px_bid, 20});
-      evs.push_back(BenchEvent{4, prev_ask_id, -1, px_ask, 30});
+    // Частичная отмена (2) и частичное исполнение (4)
+    if (i > 4) {
+      const auto prev_bid_id = static_cast<std::uint64_t>(2 * (i - 4) - 1);
+      const auto prev_ask_id = static_cast<std::uint64_t>(2 * (i - 4));
+      evs.push_back(BenchEvent{2, prev_bid_id, 1, px_bid, 25});
+      evs.push_back(BenchEvent{4, prev_ask_id, -1, px_ask, 40});
     }
 
-    if (i > 10) {
-      const auto old_bid_id = static_cast<std::uint64_t>(2 * (i - 10) - 1);
-      const std::int64_t old_px_bid =
-          bid_base + (static_cast<std::int64_t>(i - 10) % levels) * 100;
-      evs.push_back(BenchEvent{3, old_bid_id, 1, old_px_bid, 100});
+    // Добиваем до нуля через исполнение (4) или полное удаление (3)
+    if (i > 8) {
+      const auto older_bid_id = static_cast<std::uint64_t>(2 * (i - 8) - 1);
+      const auto older_ask_id = static_cast<std::uint64_t>(2 * (i - 8));
+      evs.push_back(BenchEvent{3, older_bid_id, 1, px_bid, 75});
+      evs.push_back(BenchEvent{4, older_ask_id, -1, px_ask, 60});
     }
   }
   return evs;
@@ -181,7 +184,7 @@ void apply_to_map_book(ticker_plant::OrderBook& book, const BenchEvent& ev) {
 }
 
 void run_case(const char* label, std::size_t pairs, std::int64_t levels, std::size_t depth_n) {
-  const auto evs = make_synthetic_stream(pairs, levels);
+  const auto evs = make_mixed_stream(pairs, levels);
 
   ticker_plant::OrderBook map_book;
   double map_mid_acc = 0.0;
@@ -203,10 +206,19 @@ void run_case(const char* label, std::size_t pairs, std::int64_t levels, std::si
   }
   const auto v1 = std::chrono::steady_clock::now();
 
+  const auto d0 = std::chrono::steady_clock::now();
+  std::uint64_t scan_check = 0;
+  for (std::size_t k = 0; k < 50; ++k) {
+    scan_check += vec_book.depth_volume(depth_n);
+  }
+  const auto d1 = std::chrono::steady_clock::now();
+
   const auto map_us =
       std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
   const auto vec_us =
       std::chrono::duration_cast<std::chrono::microseconds>(v1 - v0).count();
+  const auto scan_us =
+      std::chrono::duration_cast<std::chrono::microseconds>(d1 - d0).count();
 
   const auto mb = map_book.best_bid();
   const auto ma = map_book.best_ask();
@@ -222,8 +234,10 @@ void run_case(const char* label, std::size_t pairs, std::int64_t levels, std::si
   std::cout << "[" << label << "] events=" << evs.size()
             << " | map=" << map_us << " us"
             << " | vector=" << vec_us << " us"
+            << " | depth_scan_50x=" << scan_us << " us"
             << " | top_match=" << top_match
             << " | depth_acc=" << vec_depth_acc
+            << " | scan_check=" << scan_check
             << " | mid_acc=" << map_mid_acc << "\n";
 }
 
@@ -231,6 +245,8 @@ void run_case(const char* label, std::size_t pairs, std::int64_t levels, std::si
 
 int main() {
   run_case("50_levels_d5", 100'000, 50, 5);
+  run_case("50_levels_d20", 100'000, 50, 20);
   run_case("5000_levels_d5", 100'000, 5'000, 5);
+  run_case("5000_levels_d20", 100'000, 5'000, 20);
   return 0;
 }
