@@ -1,6 +1,7 @@
 #include "order_book.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
@@ -14,14 +15,18 @@ struct OrderBook::Impl {
     uint64_t size{};
   };
 
+  // bids: по возрастанию цены -> лучший bid в back()
+  // asks: по убыванию цены -> лучший ask (минимальная цена) тоже в back()
   std::vector<Level> bids;
   std::vector<Level> asks;
   std::unordered_map<uint64_t, ActiveOrder> orders;
 
-  static void add_level(std::vector<Level>& side, int64_t price_scaled, uint64_t size) {
+  template <typename Less>
+  static void add_level(std::vector<Level>& side, int64_t price_scaled,
+                        uint64_t size, Less less) {
     auto it = std::lower_bound(
         side.begin(), side.end(), price_scaled,
-        [](const Level& lvl, int64_t target) { return lvl.price_scaled < target; });
+        [&less](const Level& lvl, int64_t target) { return less(lvl.price_scaled, target); });
     if (it != side.end() && it->price_scaled == price_scaled) {
       it->size += size;
       return;
@@ -29,13 +34,16 @@ struct OrderBook::Impl {
     side.insert(it, Level{price_scaled, size});
   }
 
-  static void sub_level(std::vector<Level>& side, int64_t price_scaled, uint64_t size) {
+  template <typename Less>
+  static void sub_level(std::vector<Level>& side, int64_t price_scaled,
+                        uint64_t size, Less less) {
     auto it = std::lower_bound(
         side.begin(), side.end(), price_scaled,
-        [](const Level& lvl, int64_t target) { return lvl.price_scaled < target; });
+        [&less](const Level& lvl, int64_t target) { return less(lvl.price_scaled, target); });
     if (it == side.end() || it->price_scaled != price_scaled) {
       return;
     }
+    assert(size <= it->size && "sub_level size exceeds level size");
     if (size >= it->size) {
       side.erase(it);
     } else {
@@ -47,10 +55,6 @@ struct OrderBook::Impl {
 OrderBook::OrderBook() : impl_(std::make_unique<Impl>()) {}
 
 OrderBook::~OrderBook() = default;
-
-OrderBook::OrderBook(OrderBook&&) noexcept = default;
-
-OrderBook& OrderBook::operator=(OrderBook&&) noexcept = default;
 
 void OrderBook::handle_event(const MarketEvent& ev) {
   switch (ev.event_type) {
@@ -72,22 +76,30 @@ void OrderBook::handle_event(const MarketEvent& ev) {
 }
 
 void OrderBook::handle_event(const Message& msg) {
-  const int code = static_cast<int>(msg.type);
-  if (code == 1) {
-    if (msg.size > 0) {
-      on_submission(msg.order_id, msg.direction, msg.price_scaled,
-                    static_cast<uint64_t>(msg.size));
-    }
-  } else if (code == 2) {
-    if (msg.size > 0) {
-      on_cancellation(msg.order_id, static_cast<uint64_t>(msg.size));
-    }
-  } else if (code == 3) {
-    on_deletion(msg.order_id);
-  } else if (code == 4) {
-    if (msg.size > 0) {
-      on_execution(msg.order_id, static_cast<uint64_t>(msg.size));
-    }
+  switch (static_cast<int>(msg.type)) {
+    case 1:
+      if (msg.size > 0) {
+        on_submission(msg.order_id, msg.direction, msg.price_scaled,
+                      static_cast<uint64_t>(msg.size));
+      }
+      break;
+    case 2:
+      if (msg.size > 0) {
+        on_cancellation(msg.order_id, static_cast<uint64_t>(msg.size));
+      }
+      break;
+    case 3:
+      on_deletion(msg.order_id);
+      break;
+    case 4:
+      if (msg.size > 0) {
+        on_execution(msg.order_id, static_cast<uint64_t>(msg.size));
+      }
+      break;
+    case 5:
+      break;
+    default:
+      break;
   }
 }
 
@@ -105,9 +117,11 @@ void OrderBook::on_submission(uint64_t order_id, int direction, int64_t price_sc
   }
 
   if (direction == 1) {
-    Impl::add_level(impl_->bids, price_scaled, size);
+    Impl::add_level(impl_->bids, price_scaled, size,
+                    [](int64_t a, int64_t b) { return a < b; });
   } else {
-    Impl::add_level(impl_->asks, price_scaled, size);
+    Impl::add_level(impl_->asks, price_scaled, size,
+                    [](int64_t a, int64_t b) { return a > b; });
   }
 }
 
@@ -125,9 +139,11 @@ void OrderBook::on_cancellation(uint64_t order_id, uint64_t cancel_size) {
   entry.size -= delta;
 
   if (entry.direction == 1) {
-    Impl::sub_level(impl_->bids, entry.price_scaled, delta);
+    Impl::sub_level(impl_->bids, entry.price_scaled, delta,
+                    [](int64_t a, int64_t b) { return a < b; });
   } else {
-    Impl::sub_level(impl_->asks, entry.price_scaled, delta);
+    Impl::sub_level(impl_->asks, entry.price_scaled, delta,
+                    [](int64_t a, int64_t b) { return a > b; });
   }
 
   if (entry.size == 0) {
@@ -145,12 +161,16 @@ void OrderBook::on_deletion(uint64_t order_id) {
   impl_->orders.erase(it);
 
   if (entry.direction == 1) {
-    Impl::sub_level(impl_->bids, entry.price_scaled, entry.size);
+    Impl::sub_level(impl_->bids, entry.price_scaled, entry.size,
+                    [](int64_t a, int64_t b) { return a < b; });
   } else {
-    Impl::sub_level(impl_->asks, entry.price_scaled, entry.size);
+    Impl::sub_level(impl_->asks, entry.price_scaled, entry.size,
+                    [](int64_t a, int64_t b) { return a > b; });
   }
 }
 
+// Скрытые исполнения в LOBSTER могут приходить без предварительного submission
+// и уменьшают остаток/уровень через тот же путь, что и обычное исполнение.
 void OrderBook::on_execution(uint64_t order_id, uint64_t exec_size) {
   on_cancellation(order_id, exec_size);
 }
@@ -167,7 +187,7 @@ std::optional<PriceLevel> OrderBook::best_ask() const {
   if (impl_->asks.empty()) {
     return std::nullopt;
   }
-  const auto& lvl = impl_->asks.front();
+  const auto& lvl = impl_->asks.back();
   return PriceLevel{lvl.price_scaled, lvl.size};
 }
 

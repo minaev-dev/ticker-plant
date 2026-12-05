@@ -35,9 +35,6 @@ public:
   OrderBook(const OrderBook&) = delete;
   OrderBook& operator=(const OrderBook&) = delete;
 
-  OrderBook(OrderBook&&) noexcept;
-  OrderBook& operator=(OrderBook&&) noexcept;
-
   void handle_event(const MarketEvent& ev);
   void handle_event(const Message& msg);
 
