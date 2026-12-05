@@ -24,6 +24,19 @@ target_compile_options(ticker_plant_lib
 add_executable(ticker_plant_app
   src/main.cpp
 )
+
+add_executable(ticker_plant_bench
+  src/bench_order_book.cpp
+)
+target_link_libraries(ticker_plant_bench
+  PRIVATE
+    ticker_plant_lib
+)
+target_compile_options(ticker_plant_bench
+  PRIVATE
+    -Wall -Wextra -Wpedantic
+)
+
 target_link_libraries(ticker_plant_app
   PRIVATE
     ticker_plant_lib

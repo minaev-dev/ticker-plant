@@ -7,6 +7,7 @@
 
 #include "order_book.hpp"
 #include "ticker_plant/lobster_parser.h"
+#include "ticker_plant/message.h"
 
 using ticker_plant::OrderBook;
 using ticker_plant::parse_lobster_line;
@@ -72,4 +73,39 @@ TEST(ParserRegression, StillAcceptsValidLines) {
   const auto one_ns = parse_lobster_line("0.000000001,1,1,1,100,1");
   ASSERT_TRUE(one_ns.has_value());
   EXPECT_EQ(one_ns->time_ns, 1);
+}
+
+TEST(OrderBookRegression, TopOfBookMetricsAndOneSidedBook) {
+  ticker_plant::OrderBook book;
+
+  // Односторонний стакан: метрики спреда/мида/имбаланса/микропрайса должны быть пустыми
+  book.on_submission(1, 1, 1000000, 100);
+  EXPECT_FALSE(book.spread().has_value());
+  EXPECT_FALSE(book.mid_price().has_value());
+  EXPECT_FALSE(book.imbalance().has_value());
+  EXPECT_FALSE(book.microprice().has_value());
+
+  // Добавляем ask: bid = 1000000 (size 100), ask = 1000200 (size 300)
+  book.on_submission(2, -1, 1000200, 300);
+
+  ASSERT_TRUE(book.spread().has_value());
+  EXPECT_EQ(*book.spread(), 200);
+
+  ASSERT_TRUE(book.mid_price().has_value());
+  EXPECT_NEAR(*book.mid_price(), 1000100.0, 1e-6);
+
+  // imbalance = (100 - 300) / (100 + 300) = -0.5
+  ASSERT_TRUE(book.imbalance().has_value());
+  EXPECT_NEAR(*book.imbalance(), -0.5, 1e-9);
+
+  // microprice = (1000200 * 100 + 1000000 * 300) / 400 = 1000050.0
+  ASSERT_TRUE(book.microprice().has_value());
+  EXPECT_NEAR(*book.microprice(), 1000050.0, 1e-6);
+
+  // Удаляем bid: метрики снова должны вернуться в std::nullopt
+  book.on_deletion(1);
+  EXPECT_FALSE(book.spread().has_value());
+  EXPECT_FALSE(book.mid_price().has_value());
+  EXPECT_FALSE(book.imbalance().has_value());
+  EXPECT_FALSE(book.microprice().has_value());
 }

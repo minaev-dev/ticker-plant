@@ -44,17 +44,22 @@ void OrderBook::handle_event(const Message& msg) {
 
 void OrderBook::on_submission(uint64_t order_id, int direction, int64_t price_scaled,
                               uint64_t size) {
-  if (size == 0 || price_scaled <= 0 || price_scaled > kMaxOrderPriceScaled) {
-    return;
-  }
   if (direction != 1 && direction != -1) {
     return;
   }
-  if (orders_.find(order_id) != orders_.end()) {
+  if (price_scaled <= 0 || price_scaled > kMaxOrderPriceScaled) {
+    return;
+  }
+  if (size == 0 || size > kMaxOrderSize) {
     return;
   }
 
-  orders_.emplace(order_id, ActiveOrder{direction, price_scaled, size});
+  auto [it, inserted] =
+      orders_.try_emplace(order_id, ActiveOrder{direction, price_scaled, size});
+  if (!inserted) {
+    return;
+  }
+
   if (direction == 1) {
     bids_[price_scaled] += size;
   } else {
@@ -63,26 +68,29 @@ void OrderBook::on_submission(uint64_t order_id, int direction, int64_t price_sc
 }
 
 void OrderBook::on_cancellation(uint64_t order_id, uint64_t cancel_size) {
+  if (cancel_size == 0) {
+    return;
+  }
+
   auto cancel_it = orders_.find(order_id);
   if (cancel_it == orders_.end()) {
     return;
   }
 
-  const uint64_t actual_cancel =
-      (cancel_size < cancel_it->second.size) ? cancel_size : cancel_it->second.size;
-  cancel_it->second.size -= actual_cancel;
+  if (cancel_size >= cancel_it->second.size) {
+    on_deletion(order_id);
+    return;
+  }
+
+  cancel_it->second.size -= cancel_size;
 
   auto& book_side = (cancel_it->second.direction == 1) ? bids_ : asks_;
   auto lvl_it = book_side.find(cancel_it->second.price_scaled);
   if (lvl_it != book_side.end()) {
-    lvl_it->second -= (actual_cancel < lvl_it->second) ? actual_cancel : lvl_it->second;
+    lvl_it->second -= (cancel_size < lvl_it->second) ? cancel_size : lvl_it->second;
     if (lvl_it->second == 0) {
       book_side.erase(lvl_it);
     }
-  }
-
-  if (cancel_it->second.size == 0) {
-    orders_.erase(cancel_it);
   }
 }
 
@@ -106,26 +114,29 @@ void OrderBook::on_deletion(uint64_t order_id) {
 }
 
 void OrderBook::on_execution(uint64_t order_id, uint64_t exec_size) {
+  if (exec_size == 0) {
+    return;
+  }
+
   auto exec_it = orders_.find(order_id);
   if (exec_it == orders_.end()) {
     return;
   }
 
-  const uint64_t actual_exec =
-      (exec_size < exec_it->second.size) ? exec_size : exec_it->second.size;
-  exec_it->second.size -= actual_exec;
+  if (exec_size >= exec_it->second.size) {
+    on_deletion(order_id);
+    return;
+  }
+
+  exec_it->second.size -= exec_size;
 
   auto& book_side = (exec_it->second.direction == 1) ? bids_ : asks_;
   auto lvl_it = book_side.find(exec_it->second.price_scaled);
   if (lvl_it != book_side.end()) {
-    lvl_it->second -= (actual_exec < lvl_it->second) ? actual_exec : lvl_it->second;
+    lvl_it->second -= (exec_size < lvl_it->second) ? exec_size : lvl_it->second;
     if (lvl_it->second == 0) {
       book_side.erase(lvl_it);
     }
-  }
-
-  if (exec_it->second.size == 0) {
-    orders_.erase(exec_it);
   }
 }
 

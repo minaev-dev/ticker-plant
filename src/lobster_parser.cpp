@@ -13,7 +13,6 @@ namespace {
 
 constexpr std::int64_t kPriceScale = 10000;
 constexpr std::int64_t kNsPerSecond = 1'000'000'000LL;
-    
 
 std::string_view trim_cr(std::string_view sv) noexcept {
   if (!sv.empty() && sv.back() == '\r') {
@@ -96,8 +95,8 @@ bool parse_price_scaled(std::string_view sv, std::int64_t& out_scaled) noexcept 
   constexpr std::int64_t kMinInt64 = std::numeric_limits<std::int64_t>::min();
   constexpr std::int64_t kMaxWhole = kMaxInt64 / kPriceScale;
   constexpr std::int64_t kMaxRem = kMaxInt64 % kPriceScale;
-  constexpr std::int64_t kMinWhole = kMinInt64 / kPriceScale;  // отрицательное или 0
-  constexpr std::int64_t kMinRem = kMinInt64 % kPriceScale;    // <= 0
+  constexpr std::int64_t kMinWhole = kMinInt64 / kPriceScale;
+  constexpr std::int64_t kMinRem = kMinInt64 % kPriceScale;
 
   const auto dot_pos = sv.find('.');
   if (dot_pos == std::string_view::npos) {
@@ -180,11 +179,12 @@ std::optional<Message> parse_lobster_line(std::string_view line) {
   }
   msg.type = static_cast<EventType>(raw_type);
 
-  if (!parse_int(fields[2], msg.order_id)) {
+  if (!parse_int(fields[2], msg.order_id) || msg.order_id < 0) {
     return std::nullopt;
   }
 
-  if (!parse_int(fields[3], msg.size) || msg.size < 0) {
+  if (!parse_int(fields[3], msg.size) || msg.size < 0 ||
+      static_cast<std::uint64_t>(msg.size) > kMaxOrderSize) {
     return std::nullopt;
   }
 
