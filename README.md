@@ -35,3 +35,38 @@
 ```bash
 ./run.sh data/lobster_sample.csv
 ```
+
+### Ручная сборка и тесты
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+### Проверка форматирования
+
+```bash
+clang-format --dry-run --Werror $(find src tests include -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.cpp' \))
+```
+
+## Трассируемость требований
+
+| Требование | Реализация | Тесты |
+| :--- | :--- | :--- |
+| `FR-1` (Сборка и версия) | `CMakeLists.txt`, `src/version.cpp` | `tests/test_version.cpp` |
+| `FR-2` (Разбор событий LOBSTER) | `src/lobster_parser.cpp`, `include/ticker_plant/message.h` | `tests/test_lobster_parser.cpp` |
+| `FR-3` (Потоковое чтение и валидация) | `src/lobster_parser.cpp` | `tests/test_lobster_parser.cpp`, `tests/test_regressions.cpp` |
+| `FR-4` (Книга заявок — Bid / Ask) | `src/order_book.hpp`, `src/order_book.cpp` | `tests/test_order_book.cpp`, `tests/test_book_semantics.cpp` |
+| `FR-5` (Жизненный цикл и `BookStats`) | `src/order_book.hpp`, `src/order_book.cpp` | `tests/test_book_semantics.cpp`, `tests/test_book_stats.cpp`, `tests/test_book_model.cpp` |
+| `FR-6` (Метрики микроструктуры) | `src/order_book.cpp` | `tests/test_order_book.cpp`, `tests/test_book_semantics.cpp` |
+| `FR-7` (Тестирование и бенчмарки) | `CMakeLists.txt`, `src/bench_order_book.cpp`, `tests/` | `ctest` (`ticker_plant_tests`) |
+| `NFR-1..NFR-4` (Надёжность, масштаб цен, стиль, трассируемость) | `src/lobster_parser.cpp`, `src/order_book.cpp`, `.clang-format`, `docs/` | `tests/test_regressions.cpp`, `tests/test_book_stats.cpp`, `tests/test_book_model.cpp` |
+
+## Известные ограничения и компромиссы
+
+- **Масштаб цены (`int64_t` $\times 10\,000$):** цены представлены целыми масштабированными числами согласно формату LOBSTER, чтобы избежать погрешностей двоичного представления `double`; прямой парсинг/вывод десятичных строк вида `100.00` не реализован.
+- **Состояние потока при разборе:** парсер пропускает некорректные/пустые строки без выставления `std::ios_base::badbit` на входном потоке.
+- **Неизвестные `order_id`:** события отмены/удаления/исполнения по несуществующему в текущем срезе `order_id` фиксируются в `BookStats::unknown_id` и не приводят к аварийному завершению (типично для частичных срезов исторических данных).
+- **Бенчмарк:** текущий бенчмарк сравнивает два варианта векторной реализации; полноценное сравнение `std::vector` против `std::map` на разных глубинах стакана вынесено в дальнейшие итерации.
+- **Pimpl:** добавляет косвенное обращение через `std::unique_ptr<Impl>` при создании/обращении к книге заявок; для задач с жёсткими требованиями к задержкам может быть упрощён после профилирования.

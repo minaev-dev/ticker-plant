@@ -13,13 +13,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check formatting (if clang-format is installed)
+      - name: Check formatting
         run: |
-          if command -v clang-format >/dev/null 2>&1; then
-            files=$(find src tests include -type f \( -name '*.hpp' -o -name '*.cpp' \))
-            if [ -n "$files" ]; then
-              clang-format --dry-run --Werror $files
-            fi
+          if ! command -v clang-format >/dev/null 2>&1; then
+            brew install clang-format
+          fi
+          files=$(find src tests include -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.cpp' \))
+          if [ -n "$files" ]; then
+            clang-format --dry-run --Werror $files
           fi
 
       - name: Configure CMake (Release)
