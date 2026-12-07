@@ -13,11 +13,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configure CMake
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Check formatting (if clang-format is installed)
+        run: |
+          if command -v clang-format >/dev/null 2>&1; then
+            files=$(find src tests include -type f \( -name '*.hpp' -o -name '*.cpp' \))
+            if [ -n "$files" ]; then
+              clang-format --dry-run --Werror $files
+            fi
+          fi
 
-      - name: Build
-        run: cmake --build build -j
+      - name: Configure CMake (Release)
+        run: cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
 
-      - name: Run unit tests
-        run: ctest --test-dir build --output-on-failure
+      - name: Build (Release)
+        run: cmake --build build-release -j
+
+      - name: Run unit tests (Release)
+        run: ctest --test-dir build-release --output-on-failure
+
+      - name: Configure CMake (Debug)
+        run: cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Build (Debug)
+        run: cmake --build build-debug -j
+
+      - name: Run unit tests (Debug)
+        run: ctest --test-dir build-debug --output-on-failure

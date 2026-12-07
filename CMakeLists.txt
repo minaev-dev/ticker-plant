@@ -65,6 +65,7 @@ add_executable(ticker_plant_tests
   tests/test_regressions.cpp
   tests/test_book_semantics.cpp
   tests/test_book_model.cpp
+  tests/test_book_stats.cpp
 
 )
 target_link_libraries(ticker_plant_tests

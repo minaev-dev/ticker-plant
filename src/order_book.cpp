@@ -20,7 +20,7 @@ struct OrderBook::Impl {
   std::vector<Level> bids;
   std::vector<Level> asks;
   std::unordered_map<uint64_t, ActiveOrder> orders;
-  uint64_t anomaly_count{0};
+  BookStats stats{};
 
   template <typename Less>
   static void add_level(std::vector<Level>& side, int64_t price_scaled,
@@ -42,10 +42,14 @@ struct OrderBook::Impl {
         side.begin(), side.end(), price_scaled,
         [&less](const Level& lvl, int64_t target) { return less(lvl.price_scaled, target); });
     if (it == side.end() || it->price_scaled != price_scaled) {
+      ++stats.invariant_violations;
       return;
     }
     if (size > it->size) {
-      ++anomaly_count;
+      ++stats.invariant_violations;
+      assert(false && "sub_level size exceeds level size");
+      side.erase(it);
+      return;
     }
     assert(size <= it->size && "sub_level size exceeds level size");
     if (size >= it->size) {
@@ -80,6 +84,10 @@ OrderBook::OrderBook() : impl_(std::make_unique<Impl>()) {}
 
 OrderBook::~OrderBook() = default;
 
+const BookStats& OrderBook::stats() const {
+  return impl_->stats;
+}
+
 void OrderBook::handle_event(const MarketEvent& ev) {
   switch (ev.event_type) {
     case 1:
@@ -95,6 +103,7 @@ void OrderBook::handle_event(const MarketEvent& ev) {
       on_execution(ev.order_id, ev.size);
       break;
     default:
+      ++impl_->stats.rejected_input;
       break;
   }
 }
@@ -105,11 +114,15 @@ void OrderBook::handle_event(const Message& msg) {
       if (msg.size > 0) {
         on_submission(msg.order_id, msg.direction, msg.price_scaled,
                       static_cast<uint64_t>(msg.size));
+      } else {
+        ++impl_->stats.rejected_input;
       }
       break;
     case EventType::Cancellation:
       if (msg.size > 0) {
         on_cancellation(msg.order_id, static_cast<uint64_t>(msg.size));
+      } else {
+        ++impl_->stats.rejected_input;
       }
       break;
     case EventType::Deletion:
@@ -118,10 +131,13 @@ void OrderBook::handle_event(const Message& msg) {
     case EventType::ExecutionVisible:
       if (msg.size > 0) {
         on_execution(msg.order_id, static_cast<uint64_t>(msg.size));
+      } else {
+        ++impl_->stats.rejected_input;
       }
       break;
     case EventType::ExecutionHidden:
       // По спецификации LOBSTER скрытое исполнение видимую книгу ордеров не меняет.
+      ++impl_->stats.hidden_ignored;
       break;
     case EventType::Cross:
     case EventType::TradingHalt:
@@ -133,12 +149,14 @@ void OrderBook::on_submission(uint64_t order_id, int direction, int64_t price_sc
                               uint64_t size) {
   if (size == 0 || price_scaled <= 0 || size > kMaxOrderSize ||
       price_scaled > kMaxOrderPriceScaled || (direction != 1 && direction != -1)) {
+    ++impl_->stats.rejected_input;
     return;
   }
 
   const auto [it, inserted] = impl_->orders.try_emplace(
       order_id, ActiveOrder{direction, price_scaled, size});
   if (!inserted) {
+    ++impl_->stats.dup_id;
     return;
   }
 
@@ -147,14 +165,19 @@ void OrderBook::on_submission(uint64_t order_id, int direction, int64_t price_sc
 
 void OrderBook::on_cancellation(uint64_t order_id, uint64_t cancel_size) {
   if (cancel_size == 0) {
+    ++impl_->stats.rejected_input;
     return;
   }
   const auto it = impl_->orders.find(order_id);
   if (it == impl_->orders.end()) {
+    ++impl_->stats.unknown_id;
     return;
   }
 
   auto& entry = it->second;
+  if (cancel_size > entry.size) {
+    ++impl_->stats.over_cancel;
+  }
   const uint64_t delta = std::min(cancel_size, entry.size);
   entry.size -= delta;
 
@@ -168,6 +191,7 @@ void OrderBook::on_cancellation(uint64_t order_id, uint64_t cancel_size) {
 void OrderBook::on_deletion(uint64_t order_id) {
   const auto it = impl_->orders.find(order_id);
   if (it == impl_->orders.end()) {
+    ++impl_->stats.unknown_id;
     return;
   }
 
@@ -245,7 +269,4 @@ std::optional<double> OrderBook::mid_price() const {
                 static_cast<double>(ask->price_scaled));
 }
 
- uint64_t OrderBook::anomaly_count() const {
-  return impl_->anomaly_count;
-}
 }  // namespace ticker_plant

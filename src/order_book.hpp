@@ -27,14 +27,24 @@ struct PriceLevel {
   uint64_t size{};
 };
 
+struct BookStats {
+  uint64_t rejected_input{0};
+  uint64_t dup_id{0};
+  uint64_t unknown_id{0};
+  uint64_t over_cancel{0};
+  uint64_t hidden_ignored{0};
+  uint64_t invariant_violations{0};
+};
+
 class OrderBook {
 public:
   OrderBook();
   ~OrderBook();
-  uint64_t anomaly_count() const;
 
   OrderBook(const OrderBook&) = delete;
   OrderBook& operator=(const OrderBook&) = delete;
+
+  const BookStats& stats() const;
 
   void handle_event(const MarketEvent& ev);
   void handle_event(const Message& msg);

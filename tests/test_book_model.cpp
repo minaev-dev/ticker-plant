@@ -77,6 +77,7 @@ TEST(BookModel, MatchesNaiveModelOnRandomOperationsWith60Levels) {
         ASSERT_EQ(ba->price_scaled, asks.begin()->first);
         ASSERT_EQ(ba->size, asks.begin()->second);
       }
+      EXPECT_EQ(book.stats().invariant_violations, 0ULL);
     }
   }
 }
@@ -112,4 +113,5 @@ TEST(BookModel, RemovingBestRevealsNeighbourLevelOnBothSides) {
     book.on_deletion(ask_id[p]);
   }
   EXPECT_FALSE(book.best_ask().has_value());
+  EXPECT_EQ(book.stats().invariant_violations, 0ULL);
 }
