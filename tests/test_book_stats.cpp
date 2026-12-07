@@ -10,9 +10,9 @@ TEST(BookStatsTest, TracksRejectedInputAndDuplicateIds) {
   OrderBook book;
 
   // Невалидные сабмишены -> rejected_input
-  book.on_submission(2, 1, 0, 10);      // нулевая цена
-  book.on_submission(3, 5, 1000, 10);   // некорректное направление
-  book.on_submission(4, 1, 1000, 0);    // нулевой размер
+  book.on_submission(2, 1, 0, 10);    // нулевая цена
+  book.on_submission(3, 5, 1000, 10); // некорректное направление
+  book.on_submission(4, 1, 1000, 0);  // нулевой размер
   EXPECT_EQ(book.stats().rejected_input, 3ULL);
 
   // Валидный сабмишен + дубликат id -> dup_id

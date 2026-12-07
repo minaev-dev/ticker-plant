@@ -20,4 +20,4 @@ struct ParseStats {
 
 ParseStats parse_lobster_stream(std::istream& input);
 
-}  // namespace ticker_plant
+} // namespace ticker_plant

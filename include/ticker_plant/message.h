@@ -3,7 +3,7 @@
 #include <cstdint>
 
 namespace ticker_plant {
-  
+
 inline constexpr std::int64_t kMaxOrderPriceScaled = 1'000'000'000'000LL;
 inline constexpr std::uint64_t kMaxOrderSize = 1'000'000'000ULL;
 
@@ -26,4 +26,4 @@ struct Message {
   std::int8_t direction{0};
 };
 
-}  // namespace ticker_plant
+} // namespace ticker_plant

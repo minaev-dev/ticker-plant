@@ -53,7 +53,7 @@ void print_book_metrics(const ticker_plant::OrderBook& book) {
   std::cout.precision(prev_precision);
 }
 
-}  // namespace
+} // namespace
 
 int main(int argc, char* argv[]) {
   std::ios::sync_with_stdio(false);
@@ -83,8 +83,8 @@ int main(int argc, char* argv[]) {
     std::error_code ec;
     const auto file_sz = std::filesystem::file_size(path, ec);
     if (!ec && file_sz > 0) {
-      const auto est_lines = static_cast<std::size_t>(
-          std::min<std::uintmax_t>(file_sz / 35 + 1, 10'000'000ULL));
+      const auto est_lines =
+          static_cast<std::size_t>(std::min<std::uintmax_t>(file_sz / 35 + 1, 10'000'000ULL));
       stats.messages.reserve(est_lines);
     }
 
@@ -98,8 +98,7 @@ int main(int argc, char* argv[]) {
     book.handle_event(msg);
   }
 
-  std::cout << "Valid lines: " << stats.valid_lines
-            << ", skipped lines: " << stats.skipped_lines
+  std::cout << "Valid lines: " << stats.valid_lines << ", skipped lines: " << stats.skipped_lines
             << ", events applied: " << stats.messages.size() << "\n";
   print_book_metrics(book);
 

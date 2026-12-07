@@ -23,11 +23,10 @@ TEST(LobsterParserTest, R3_RejectsInvalidLines) {
 }
 
 TEST(LobsterParserTest, R3_ParsesStreamAndCountsSkippedLines) {
-  std::istringstream input(
-      "34200.000000001,1,1001,100,1500000,1\n"
-      "\n"
-      "broken_line_here\n"
-      "34200.000000002,3,1001,50,1500000,1\n");
+  std::istringstream input("34200.000000001,1,1001,100,1500000,1\n"
+                           "\n"
+                           "broken_line_here\n"
+                           "34200.000000002,3,1001,50,1500000,1\n");
 
   const auto stats = ticker_plant::parse_lobster_stream(input);
   EXPECT_EQ(stats.valid_lines, 2U);

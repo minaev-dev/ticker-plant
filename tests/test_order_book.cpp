@@ -32,7 +32,7 @@ TEST(OrderBookTest, CalculatesIndicatorsOnKnownExample) {
   EXPECT_DOUBLE_EQ(*book.mid_price(), 1000100.0);
 
   ASSERT_TRUE(book.imbalance().has_value());
-  EXPECT_DOUBLE_EQ(*book.imbalance(), 0.2);  // (60 - 40) / 100
+  EXPECT_DOUBLE_EQ(*book.imbalance(), 0.2); // (60 - 40) / 100
 
   ASSERT_TRUE(book.microprice().has_value());
   // (1000200 * 60 + 1000000 * 40) / 100 = 1000120.0

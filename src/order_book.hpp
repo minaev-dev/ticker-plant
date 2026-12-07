@@ -67,4 +67,4 @@ private:
   std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace ticker_plant
+} // namespace ticker_plant

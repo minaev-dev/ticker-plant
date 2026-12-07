@@ -17,26 +17,39 @@ using ticker_plant::OrderBook;
 
 // Наивная модель: хранит только ордера, уровни каждый раз считает заново.
 struct Model {
-  struct Order { int dir; std::int64_t px; std::uint64_t sz; };
+  struct Order {
+    int dir;
+    std::int64_t px;
+    std::uint64_t sz;
+  };
   std::unordered_map<std::uint64_t, Order> orders;
 
-  void submit(std::uint64_t id, int dir, std::int64_t px, std::uint64_t sz) { orders.emplace(id, Order{dir, px, sz}); }
-  void reduce(std::uint64_t id, std::uint64_t sz) {  // и cancel, и execution: то же уменьшение с зажимом
+  void submit(std::uint64_t id, int dir, std::int64_t px, std::uint64_t sz) {
+    orders.emplace(id, Order{dir, px, sz});
+  }
+  void reduce(std::uint64_t id,
+              std::uint64_t sz) { // и cancel, и execution: то же уменьшение с зажимом
     const auto it = orders.find(id);
-    if (it == orders.end()) return;
+    if (it == orders.end())
+      return;
     const auto d = std::min(sz, it->second.sz);
     it->second.sz -= d;
-    if (it->second.sz == 0) orders.erase(it);
+    if (it->second.sz == 0)
+      orders.erase(it);
   }
-  void remove(std::uint64_t id) { orders.erase(id); }
+  void remove(std::uint64_t id) {
+    orders.erase(id);
+  }
   std::map<std::int64_t, std::uint64_t> levels(int dir) const {
     std::map<std::int64_t, std::uint64_t> m;
-    for (const auto& [id, o] : orders) if (o.dir == dir) m[o.px] += o.sz;
+    for (const auto& [id, o] : orders)
+      if (o.dir == dir)
+        m[o.px] += o.sz;
     return m;
   }
 };
 
-}  // namespace
+} // namespace
 
 TEST(BookModel, MatchesNaiveModelOnRandomOperationsWith60Levels) {
   std::mt19937_64 rng(20261205);
@@ -57,10 +70,18 @@ TEST(BookModel, MatchesNaiveModelOnRandomOperationsWith60Levels) {
         ids.push_back(id);
       } else {
         const auto id = ids[rng() % ids.size()];
-        const std::uint64_t sz = 1 + rng() % 60;  // может превышать остаток: проверяем политику зажима
-        if (r < 6) { book.on_cancellation(id, sz); model.reduce(id, sz); }
-        else if (r < 8) { book.on_execution(id, sz); model.reduce(id, sz); }
-        else { book.on_deletion(id); model.remove(id); }
+        const std::uint64_t sz =
+            1 + rng() % 60; // может превышать остаток: проверяем политику зажима
+        if (r < 6) {
+          book.on_cancellation(id, sz);
+          model.reduce(id, sz);
+        } else if (r < 8) {
+          book.on_execution(id, sz);
+          model.reduce(id, sz);
+        } else {
+          book.on_deletion(id);
+          model.remove(id);
+        }
       }
 
       const auto bids = model.levels(1);
@@ -82,23 +103,27 @@ TEST(BookModel, MatchesNaiveModelOnRandomOperationsWith60Levels) {
   }
 }
 
-// Порядок уровней: вставляем 100 цен в перемешанном порядке, затем по одному снимаем лучший и проверяем,
-// что следующим лучшим становится ровно соседняя цена (ловит ошибки порядка, вставки и стирания в векторе).
+// Порядок уровней: вставляем 100 цен в перемешанном порядке, затем по одному снимаем лучший и
+// проверяем, что следующим лучшим становится ровно соседняя цена (ловит ошибки порядка, вставки и
+// стирания в векторе).
 TEST(BookModel, RemovingBestRevealsNeighbourLevelOnBothSides) {
   std::mt19937_64 rng(7);
   std::vector<std::int64_t> prices;
-  for (std::int64_t p = 1000; p < 1100; ++p) prices.push_back(p);
+  for (std::int64_t p = 1000; p < 1100; ++p)
+    prices.push_back(p);
   std::shuffle(prices.begin(), prices.end(), rng);
 
   OrderBook book;
   std::unordered_map<std::int64_t, std::uint64_t> bid_id, ask_id;
   std::uint64_t id = 1;
   for (const auto p : prices) {
-    bid_id[p] = id; book.on_submission(id++, 1, p, static_cast<std::uint64_t>(p - 999));
-    ask_id[p] = id; book.on_submission(id++, -1, p + 1000, static_cast<std::uint64_t>(p - 999));
+    bid_id[p] = id;
+    book.on_submission(id++, 1, p, static_cast<std::uint64_t>(p - 999));
+    ask_id[p] = id;
+    book.on_submission(id++, -1, p + 1000, static_cast<std::uint64_t>(p - 999));
   }
 
-  for (std::int64_t p = 1099; p >= 1000; --p) {  // лучший bid — самая высокая цена
+  for (std::int64_t p = 1099; p >= 1000; --p) { // лучший bid — самая высокая цена
     ASSERT_TRUE(book.best_bid().has_value());
     ASSERT_EQ(book.best_bid()->price_scaled, p);
     ASSERT_EQ(book.best_bid()->size, static_cast<std::uint64_t>(p - 999));
@@ -106,7 +131,7 @@ TEST(BookModel, RemovingBestRevealsNeighbourLevelOnBothSides) {
   }
   EXPECT_FALSE(book.best_bid().has_value());
 
-  for (std::int64_t p = 1000; p < 1100; ++p) {  // лучший ask — самая низкая цена
+  for (std::int64_t p = 1000; p < 1100; ++p) { // лучший ask — самая низкая цена
     ASSERT_TRUE(book.best_ask().has_value());
     ASSERT_EQ(book.best_ask()->price_scaled, p + 1000);
     ASSERT_EQ(book.best_ask()->size, static_cast<std::uint64_t>(p - 999));

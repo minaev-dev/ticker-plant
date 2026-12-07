@@ -6,4 +6,4 @@ namespace ticker_plant {
 
 std::string_view version();
 
-}  // namespace ticker_plant
+} // namespace ticker_plant

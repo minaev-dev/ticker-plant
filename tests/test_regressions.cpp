@@ -1,6 +1,7 @@
 // Регрессионные тесты на баги из ревью. Используют только текущий публичный API,
 // поэтому до исправлений они компилируются и ПАДАЮТ (red), после исправлений должны проходить.
-// Добавь файл в ticker_plant_tests (CMake) и запускай, в том числе под -fsanitize=address,undefined.
+// Добавь файл в ticker_plant_tests (CMake) и запускай, в том числе под
+// -fsanitize=address,undefined.
 #include <gtest/gtest.h>
 
 #include <string>
@@ -17,11 +18,12 @@ using ticker_plant::parse_lobster_line;
 TEST(OrderBookRegression, DuplicateOrderIdDoesNotInflateLevel) {
   OrderBook book;
   book.on_submission(1, 1, 1000, 10);
-  book.on_submission(1, 1, 1000, 10);  // дубль id: политика на твой выбор, но уровень не должен стать 20
+  book.on_submission(1, 1, 1000,
+                     10); // дубль id: политика на твой выбор, но уровень не должен стать 20
   ASSERT_TRUE(book.best_bid().has_value());
   EXPECT_EQ(book.best_bid()->size, 10ULL);
   book.on_deletion(1);
-  EXPECT_FALSE(book.best_bid().has_value());  // не должно остаться «призрачного» объёма
+  EXPECT_FALSE(book.best_bid().has_value()); // не должно остаться «призрачного» объёма
 }
 
 TEST(OrderBookRegression, DuplicateOrderIdAtOtherPriceLeavesNoGhostLevel) {
@@ -37,7 +39,7 @@ TEST(OrderBookRegression, ZeroSizeSubmissionCreatesNoLevel) {
   book.on_submission(1, 1, 1000, 10);
   book.on_submission(2, 1, 2000, 0);
   ASSERT_TRUE(book.best_bid().has_value());
-  EXPECT_EQ(book.best_bid()->price_scaled, 1000);  // фантомный 2000x0 не должен стать лучшей ценой
+  EXPECT_EQ(book.best_bid()->price_scaled, 1000); // фантомный 2000x0 не должен стать лучшей ценой
   EXPECT_EQ(book.best_bid()->size, 10ULL);
 }
 

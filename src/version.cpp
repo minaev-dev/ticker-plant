@@ -6,4 +6,4 @@ std::string_view version() {
   return "0.1.0-dev";
 }
 
-}  // namespace ticker_plant
+} // namespace ticker_plant

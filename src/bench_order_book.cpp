@@ -24,11 +24,10 @@ struct VectorLevel {
 };
 
 class SortedVectorBook {
- public:
+public:
   void apply(const BenchEvent& ev) {
     if (ev.event_type == 1) {
-      if (ev.size == 0 || ev.price_scaled <= 0 ||
-          ev.size > ticker_plant::kMaxOrderSize ||
+      if (ev.size == 0 || ev.price_scaled <= 0 || ev.size > ticker_plant::kMaxOrderSize ||
           ev.price_scaled > ticker_plant::kMaxOrderPriceScaled ||
           (ev.direction != 1 && ev.direction != -1)) {
         return;
@@ -89,7 +88,7 @@ class SortedVectorBook {
     return total;
   }
 
- private:
+private:
   struct ActiveOrder {
     bool active{false};
     int direction{0};
@@ -166,20 +165,20 @@ std::vector<BenchEvent> make_mixed_stream(std::size_t pairs, std::int64_t levels
 
 void apply_to_map_book(ticker_plant::OrderBook& book, const BenchEvent& ev) {
   switch (ev.event_type) {
-    case 1:
-      book.on_submission(ev.order_id, ev.direction, ev.price_scaled, ev.size);
-      break;
-    case 2:
-      book.on_cancellation(ev.order_id, ev.size);
-      break;
-    case 3:
-      book.on_deletion(ev.order_id);
-      break;
-    case 4:
-      book.on_execution(ev.order_id, ev.size);
-      break;
-    default:
-      break;
+  case 1:
+    book.on_submission(ev.order_id, ev.direction, ev.price_scaled, ev.size);
+    break;
+  case 2:
+    book.on_cancellation(ev.order_id, ev.size);
+    break;
+  case 3:
+    book.on_deletion(ev.order_id);
+    break;
+  case 4:
+    book.on_execution(ev.order_id, ev.size);
+    break;
+  default:
+    break;
   }
 }
 
@@ -213,35 +212,27 @@ void run_case(const char* label, std::size_t pairs, std::int64_t levels, std::si
   }
   const auto d1 = std::chrono::steady_clock::now();
 
-  const auto map_us =
-      std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
-  const auto vec_us =
-      std::chrono::duration_cast<std::chrono::microseconds>(v1 - v0).count();
-  const auto scan_us =
-      std::chrono::duration_cast<std::chrono::microseconds>(d1 - d0).count();
+  const auto map_us = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
+  const auto vec_us = std::chrono::duration_cast<std::chrono::microseconds>(v1 - v0).count();
+  const auto scan_us = std::chrono::duration_cast<std::chrono::microseconds>(d1 - d0).count();
 
   const auto mb = map_book.best_bid();
   const auto ma = map_book.best_ask();
   const auto vb = vec_book.best_bid();
   const auto va = vec_book.best_ask();
 
-  const bool top_match = mb && ma && vb && va &&
-                         mb->price_scaled == vb->price_scaled &&
-                         mb->size == vb->size &&
-                         ma->price_scaled == va->price_scaled &&
+  const bool top_match = mb && ma && vb && va && mb->price_scaled == vb->price_scaled &&
+                         mb->size == vb->size && ma->price_scaled == va->price_scaled &&
                          ma->size == va->size;
 
-  std::cout << "[" << label << "] events=" << evs.size()
-            << " | map=" << map_us << " us"
+  std::cout << "[" << label << "] events=" << evs.size() << " | map=" << map_us << " us"
             << " | vector=" << vec_us << " us"
             << " | depth_scan_50x=" << scan_us << " us"
-            << " | top_match=" << top_match
-            << " | depth_acc=" << vec_depth_acc
-            << " | scan_check=" << scan_check
-            << " | mid_acc=" << map_mid_acc << "\n";
+            << " | top_match=" << top_match << " | depth_acc=" << vec_depth_acc
+            << " | scan_check=" << scan_check << " | mid_acc=" << map_mid_acc << "\n";
 }
 
-}  // namespace
+} // namespace
 
 int main() {
   run_case("50_levels_d5", 100'000, 50, 5);

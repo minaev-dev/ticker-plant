@@ -21,8 +21,7 @@ std::string_view trim_cr(std::string_view sv) noexcept {
   return sv;
 }
 
-template <typename IntT>
-bool parse_int(std::string_view sv, IntT& out) noexcept {
+template <typename IntT> bool parse_int(std::string_view sv, IntT& out) noexcept {
   if (sv.empty()) {
     return false;
   }
@@ -142,7 +141,7 @@ bool parse_price_scaled(std::string_view sv, std::int64_t& out_scaled) noexcept 
   return true;
 }
 
-}  // namespace
+} // namespace
 
 std::optional<Message> parse_lobster_line(std::string_view line) {
   line = trim_cr(line);
@@ -224,4 +223,4 @@ ParseStats parse_lobster_stream(std::istream& input) {
   return stats;
 }
 
-}  // namespace ticker_plant
+} // namespace ticker_plant
