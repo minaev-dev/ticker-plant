@@ -1,8 +1,7 @@
-// Недостающие сценарии после коммита e9e665c.
-// Ожидание на текущем коде: всё зелёное, КРОМЕ двух тестов, помеченных [RED] — они фиксируют дыры,
-// найденные в ревью.
+// Семантика исполнения, отмены и удаления заявок, сквозной прогон потока и границы парсера.
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <sstream>
 
 #include "order_book.hpp"
@@ -23,7 +22,8 @@ TEST(BookSemantics, PartialCancelKeepsOrderAndLevel) {
   b.on_cancellation(1, 4);
   ASSERT_TRUE(b.best_bid().has_value());
   EXPECT_EQ(b.best_bid()->size, 6ULL);
-  b.on_deletion(1); // удаляется остаток (6), а не исходные 10
+  // Удаляется текущий остаток (6), а не исходный размер (10).
+  b.on_deletion(1);
   EXPECT_FALSE(b.best_bid().has_value());
 }
 
@@ -34,15 +34,15 @@ TEST(BookSemantics, TwoOrdersAtSameLevelAggregateAndShrinkIndependently) {
   ASSERT_TRUE(b.best_bid().has_value());
   EXPECT_EQ(b.best_bid()->size, 15ULL);
   b.on_deletion(1);
-  ASSERT_TRUE(b.best_bid().has_value()); // уровень НЕ схлопнулся: второй ордер жив
+  // Уровень не схлопывается, пока на нём остаётся вторая заявка.
+  ASSERT_TRUE(b.best_bid().has_value());
   EXPECT_EQ(b.best_bid()->size, 5ULL);
   b.on_deletion(2);
   EXPECT_FALSE(b.best_bid().has_value());
 }
 
 TEST(BookSemantics, ExecutionBeyondRemainingIsClampedAndRemovesOrder) {
-  // Фиксирует ТЕКУЩУЮ политику (clamp). Если решишь считать это аномалией — меняй тест вместе с
-  // кодом.
+  // Исполнение сверх остатка заявки ограничивается доступным объёмом и закрывает заявку.
   OrderBook b;
   b.on_submission(1, 1, 1000, 10);
   b.on_execution(1, 999);
@@ -63,7 +63,8 @@ TEST(BookSemantics, IdCanBeReusedAfterFullRemoval) {
   OrderBook b;
   b.on_submission(1, 1, 1000, 10);
   b.on_deletion(1);
-  b.on_submission(1, 1, 1500, 7); // это НЕ дубль: прежний ордер снят
+  // После полного удаления заявки идентификатор может быть переиспользован.
+  b.on_submission(1, 1, 1500, 7);
   ASSERT_TRUE(b.best_bid().has_value());
   EXPECT_EQ(b.best_bid()->price_scaled, 1500);
   EXPECT_EQ(b.best_bid()->size, 7ULL);
@@ -71,22 +72,21 @@ TEST(BookSemantics, IdCanBeReusedAfterFullRemoval) {
 
 TEST(BookSemantics, ExecutionUsesRestingOrderSideNotMessageDirection) {
   OrderBook b;
-  b.on_submission(1, 1, 1000, 10);  // bid
-  b.on_submission(2, -1, 1010, 10); // ask
+  b.on_submission(1, 1, 1000, 10);
+  b.on_submission(2, -1, 1010, 10);
   Message m{};
   m.type = EventType::ExecutionVisible;
   m.order_id = 2;
   m.size = 4;
-  m.direction = 1; // «неправильная» сторона в сообщении: книга должна верить стоящему ордеру
+  // Исполнение опирается на сторону активной заявки в книге, а не на поле direction события.
+  m.direction = 1;
   b.handle_event(m);
   EXPECT_EQ(b.best_bid()->size, 10ULL);
   EXPECT_EQ(b.best_ask()->size, 6ULL);
 }
 
-// [RED] type 5 — скрытое исполнение; по описанию LOBSTER оно не меняет видимую книгу.
-// Сейчас handle_event отправляет 4 и 5 в один on_execution(order_id) и уменьшает видимый ордер с
-// тем же id.
 TEST(BookSemantics, HiddenExecutionDoesNotTouchVisibleBook) {
+  // Скрытое исполнение (Type = 5) не изменяет видимые уровни стакана.
   OrderBook b;
   b.on_submission(7, 1, 1000, 10);
   Message m{};
@@ -102,13 +102,12 @@ TEST(BookSemantics, HiddenExecutionDoesNotTouchVisibleBook) {
 // ---------- Сквозной прогон потока ----------
 
 TEST(Pipeline, StreamWithJunkCrlfAndNoTrailingNewlineProducesExpectedBook) {
-  std::istringstream in(
-      "34200.001,1,1,50,1000000,1\r\n" // bid id1 50@1000000
-      "34200.002,1,2,40,1000200,-1\n"  // ask id2 40@1000200
-      "garbage line\n"                 // пропускается парсером
-      "34200.003,1,3,0,1000100,1\n"    // парсер: валидна; книга: игнорирует (size == 0)
-      "34200.004,2,1,20,1000000,1\n"   // cancel 20 у id1 -> 30
-      "34200.005,4,2,15,1000200,-1");  // execution 15 у id2 -> 25, без \n в конце
+  std::istringstream in("34200.001,1,1,50,1000000,1\r\n"
+                        "34200.002,1,2,40,1000200,-1\n"
+                        "garbage line\n"
+                        "34200.003,1,3,0,1000100,1\n"
+                        "34200.004,2,1,20,1000000,1\n"
+                        "34200.005,4,2,15,1000200,-1");
   const auto st = parse_lobster_stream(in);
   EXPECT_EQ(st.valid_lines, 5U);
   EXPECT_EQ(st.skipped_lines, 1U);
@@ -124,7 +123,7 @@ TEST(Pipeline, StreamWithJunkCrlfAndNoTrailingNewlineProducesExpectedBook) {
   EXPECT_EQ(*b.spread(), 200);
 }
 
-// ---------- Границы новых проверок ----------
+// ---------- Границы проверок ----------
 
 TEST(ParserBoundaries, TimeLimitIsExactlyInt64MaxNanoseconds) {
   const auto ok = parse_lobster_line("9223372036.854775807,1,1,1,100,1");

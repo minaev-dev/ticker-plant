@@ -1,7 +1,5 @@
-// Регрессионные тесты на баги из ревью. Используют только текущий публичный API,
-// поэтому до исправлений они компилируются и ПАДАЮТ (red), после исправлений должны проходить.
-// Добавь файл в ticker_plant_tests (CMake) и запускай, в том числе под
-// -fsanitize=address,undefined.
+// Регрессионные тесты на найденные дефекты парсера и книги заявок (дубли id, нулевой размер,
+// переполнения, хвостовая запятая) и проверку базовых метрик стакана.
 #include <gtest/gtest.h>
 
 #include <string>
@@ -13,17 +11,17 @@
 using ticker_plant::OrderBook;
 using ticker_plant::parse_lobster_line;
 
-// ---------- OrderBook: инварианты I1..I3 ----------
+// ---------- OrderBook: инварианты уровней ----------
 
 TEST(OrderBookRegression, DuplicateOrderIdDoesNotInflateLevel) {
   OrderBook book;
   book.on_submission(1, 1, 1000, 10);
-  book.on_submission(1, 1, 1000,
-                     10); // дубль id: политика на твой выбор, но уровень не должен стать 20
+  // Повторная отправка существующего order_id не должна удваивать объём на уровне.
+  book.on_submission(1, 1, 1000, 10);
   ASSERT_TRUE(book.best_bid().has_value());
   EXPECT_EQ(book.best_bid()->size, 10ULL);
   book.on_deletion(1);
-  EXPECT_FALSE(book.best_bid().has_value()); // не должно остаться «призрачного» объёма
+  EXPECT_FALSE(book.best_bid().has_value());
 }
 
 TEST(OrderBookRegression, DuplicateOrderIdAtOtherPriceLeavesNoGhostLevel) {
@@ -39,7 +37,7 @@ TEST(OrderBookRegression, ZeroSizeSubmissionCreatesNoLevel) {
   book.on_submission(1, 1, 1000, 10);
   book.on_submission(2, 1, 2000, 0);
   ASSERT_TRUE(book.best_bid().has_value());
-  EXPECT_EQ(book.best_bid()->price_scaled, 1000); // фантомный 2000x0 не должен стать лучшей ценой
+  EXPECT_EQ(book.best_bid()->price_scaled, 1000);
   EXPECT_EQ(book.best_bid()->size, 10ULL);
 }
 
@@ -54,7 +52,6 @@ TEST(ParserRegression, RejectsNegativeTime) {
   EXPECT_FALSE(parse_lobster_line("-0,1,1,1,100,1").has_value());
 }
 
-// Запускать под UBSan: до исправления здесь знаковое переполнение (UB).
 TEST(ParserRegression, RejectsTimeOverflow) {
   EXPECT_FALSE(parse_lobster_line("9223372037.0,1,1,1,100,1").has_value());
   EXPECT_FALSE(parse_lobster_line("9223372037,1,1,1,100,1").has_value());
@@ -64,7 +61,7 @@ TEST(ParserRegression, RejectsPriceOverflow) {
   EXPECT_FALSE(parse_lobster_line("1.0,1,1,1,9223372036854775807.5,1").has_value());
 }
 
-// ---------- Страховка от «перелечения»: валидное по-прежнему принимается ----------
+// ---------- Проверка сохранения валидных сценариев ----------
 
 TEST(ParserRegression, StillAcceptsValidLines) {
   const auto a = parse_lobster_line("34200.012345678,1,1001,100,1502500,1");
@@ -80,14 +77,14 @@ TEST(ParserRegression, StillAcceptsValidLines) {
 TEST(OrderBookRegression, TopOfBookMetricsAndOneSidedBook) {
   ticker_plant::OrderBook book;
 
-  // Односторонний стакан: метрики спреда/мида/имбаланса/микропрайса должны быть пустыми
+  // Односторонний стакан: метрики спреда, mid_price, imbalance и microprice отсутствуют.
   book.on_submission(1, 1, 1000000, 100);
   EXPECT_FALSE(book.spread().has_value());
   EXPECT_FALSE(book.mid_price().has_value());
   EXPECT_FALSE(book.imbalance().has_value());
   EXPECT_FALSE(book.microprice().has_value());
 
-  // Добавляем ask: bid = 1000000 (size 100), ask = 1000200 (size 300)
+  // Двусторонний стакан: bid = 1000000 (size 100), ask = 1000200 (size 300).
   book.on_submission(2, -1, 1000200, 300);
 
   ASSERT_TRUE(book.spread().has_value());
@@ -104,7 +101,7 @@ TEST(OrderBookRegression, TopOfBookMetricsAndOneSidedBook) {
   ASSERT_TRUE(book.microprice().has_value());
   EXPECT_NEAR(*book.microprice(), 1000050.0, 1e-6);
 
-  // Удаляем bid: метрики снова должны вернуться в std::nullopt
+  // После удаления bid метрики снова возвращаются в std::nullopt.
   book.on_deletion(1);
   EXPECT_FALSE(book.spread().has_value());
   EXPECT_FALSE(book.mid_price().has_value());

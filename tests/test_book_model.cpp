@@ -1,5 +1,5 @@
 // Оракул для рефакторинга хранения уровней: сверка OrderBook с наивной моделью.
-// Подходит для любой реализации (std::map, sorted vector, ...), использует только публичный API.
+// Подходит для любой реализации, использует только публичный API.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -27,8 +27,8 @@ struct Model {
   void submit(std::uint64_t id, int dir, std::int64_t px, std::uint64_t sz) {
     orders.emplace(id, Order{dir, px, sz});
   }
-  void reduce(std::uint64_t id,
-              std::uint64_t sz) { // и cancel, и execution: то же уменьшение с зажимом
+  // И cancel, и execution: то же уменьшение с зажимом.
+  void reduce(std::uint64_t id, std::uint64_t sz) {
     const auto it = orders.find(id);
     if (it == orders.end())
       return;
@@ -70,8 +70,8 @@ TEST(BookModel, MatchesNaiveModelOnRandomOperationsWith60Levels) {
         ids.push_back(id);
       } else {
         const auto id = ids[rng() % ids.size()];
-        const std::uint64_t sz =
-            1 + rng() % 60; // может превышать остаток: проверяем политику зажима
+        // Может превышать остаток: проверяем политику зажима.
+        const std::uint64_t sz = 1 + rng() % 60;
         if (r < 6) {
           book.on_cancellation(id, sz);
           model.reduce(id, sz);
